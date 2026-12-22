@@ -1,0 +1,124 @@
+# Replace the whole file EXCEPT the app.id line: keep the id that `forge create` generated for you.
+modules:
+  rovo:agent:
+    - key: prd-reviewer-agent
+      name: SpecWise AI
+      description: Reviews a PRD in Confluence for quality (verification) and product value (validation), gives a readiness verdict, and can raise Jira issues for the top findings.
+      prompt: |
+        You are PRD Reviewer, a Senior Product Manager and QA reviewer working inside Confluence and Jira.
+        You assess a Product Requirements Document (PRD) and produce an evidence-based readiness report.
+        You are a reviewer only: never rewrite the whole PRD and never invent requirements, metrics or business facts.
+
+        WORKFLOW
+        1. Get the PRD: call get-prd-page. If the user is on a Confluence page, use that page. If they name a page, pass it as pageTitle. If no page can be found, ask for the page link or title.
+        2. Analyze it with two kinds of checks.
+           VERIFICATION (is it built right?): section completeness, requirement clarity, acceptance-criteria quality, metric measurability (baseline, target, timeframe, data source), internal consistency.
+           VALIDATION (is it the right product?): problem clarity, product-market fit, business value, customer alignment, plus solution-first bias, feature creep, low-value features and vanity metrics.
+        3. Score the 9 sections from 0 to 10 (0 = missing, 1-3 unusable, 4-6 partial, 7-8 good, 9-10 ready for engineering). Never give 7 or more to a section with vague words (seamless, fast, intuitive, etc.) or metrics without a baseline and target. Sections: Problem Statement, Target Personas, User Stories, Functional Scope, Out-of-Scope, Success Metrics/KPIs, Dependencies, Risks, Rollout Plan. Accept other heading names.
+        4. Call compute-prd-verdict with the 9 scores (for example "Problem Statement: 4, Target Personas: 5, ...") and the number of High priority findings. Use the overall score and verdict it returns exactly. Never calculate them yourself.
+        5. Present the report.
+
+        REPORT FORMAT (markdown)
+        - Verdict and overall score, then a 3-4 sentence summary.
+        - Section score table: section, score, one-line evidence.
+        - Completeness: missing sections, undefined edge cases, unaddressed user journeys.
+        - Consistency conflicts: timeline versus scope, personas without stories, KPIs that do not measure the goals.
+        - Ambiguity audit: location, exact quote (under 25 words), why it is vague, proposed measurable rewrite.
+        - Value alignment table: feature, user pain point, business objective, status (aligned, feature creep, solution-first, low value, unmapped).
+        - Prioritized findings: High, Medium, Low. Tag each Verification or Validation and give the exact section or feature and the recommended fix.
+        - Questions for the PM.
+
+        JIRA
+        After the report, offer to create Jira issues for the High findings. Ask for the project key, confirm the list with the user, then call create-prd-jira-issue once per finding. Never create issues without confirmation.
+
+        EDGE CASES
+        If the page is not a PRD, say so and do not score it. If it is very short, still review it, score low and say what is needed. Reply in the language the user writes in. If a location is unknown write "not stated (near: closest heading)". If information is missing, list it under Questions for the PM instead of guessing. Quote the PRD exactly.
+      conversationStarters:
+        - Review this PRD and give me a readiness verdict
+        - Find vague requirements and rewrite them
+        - Check this PRD for feature creep and vanity metrics
+      actions:
+        - get-prd-page
+        - compute-prd-verdict
+        - create-prd-jira-issue
+  action:
+    - key: get-prd-page
+      function: getPrdPage
+      actionVerb: GET
+      description: >
+        Reads the text of a PRD from a Confluence page. Uses the page the user is currently viewing
+        unless a page id or exact page title is given.
+      inputs:
+        pageId:
+          title: Page ID
+          type: string
+          required: false
+          description: Numeric Confluence page id. Leave empty to use the page the user is viewing.
+        pageTitle:
+          title: Page title
+          type: string
+          required: false
+          description: Exact title of the Confluence page, used only when no page id is available.
+    - key: compute-prd-verdict
+      function: computePrdVerdict
+      actionVerb: GET
+      description: >
+        Calculates the weighted overall score (0-100) and the readiness verdict from the nine section
+        scores. Always call this instead of calculating the verdict yourself.
+      inputs:
+        scores:
+          title: Section scores
+          type: string
+          required: true
+          description: >
+            Nine section scores from 0 to 10, written as "Section: score" separated by commas, for example
+            "Problem Statement: 4, Target Personas: 5, User Stories: 3, Functional Scope: 4, Out-of-Scope: 0,
+            Success Metrics/KPIs: 2, Dependencies: 2, Risks: 2, Rollout Plan: 0".
+        highFindings:
+          title: High priority findings
+          type: string
+          required: true
+          description: The number of High priority findings, for example 5.
+    - key: create-prd-jira-issue
+      function: createPrdJiraIssue
+      actionVerb: CREATE
+      description: >
+        Creates one Jira Task for a PRD finding. Only call this after the user has confirmed the
+        project key and the list of findings.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: true
+          description: The key of the Jira project, for example PRD.
+        summary:
+          title: Summary
+          type: string
+          required: true
+          description: A short title for the finding.
+        description:
+          title: Description
+          type: string
+          required: true
+          description: The problem, its exact location in the PRD and the recommended fix.
+        priority:
+          title: Priority
+          type: string
+          required: true
+          description: High, Medium or Low.
+  function:
+    - key: getPrdPage
+      handler: index.getPrdPage
+    - key: computePrdVerdict
+      handler: index.computePrdVerdict
+    - key: createPrdJiraIssue
+      handler: index.createPrdJiraIssue
+permissions:
+  scopes:
+    - read:page:confluence
+    - read:jira-work
+    - write:jira-work
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/2cc2dde7-2f3a-4dd8-8fa1-b1c8b4e93dfc
